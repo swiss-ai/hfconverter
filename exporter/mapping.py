@@ -364,9 +364,10 @@ def _kda_attention_rows(layer_index: int, shape: _Geometry) -> list[Row]:
         Row(f"{megatron}.conv1d.weight.value", (f"{hf}.v_conv1d.weight",), COPY,
             (value_dim, 1, kernel)),
         # Preserve every learned scale; channel-wise A_log must never be reduced to heads.
+        # A_log and dt_bias stay fp32 (the HF model keeps them in fp32: _keep_in_fp32_modules_strict).
         Row(f"{megatron}.A_log", (f"{hf}.A_log",), COPY,
-            (decay_dim if shape.linear_attn_a_log_per_channel else num_value_heads,)),
-        Row(f"{megatron}.dt_bias", (f"{hf}.dt_bias",), COPY, (decay_dim,)),
+            (decay_dim if shape.linear_attn_a_log_per_channel else num_value_heads,), torch.float32),
+        Row(f"{megatron}.dt_bias", (f"{hf}.dt_bias",), COPY, (decay_dim,), torch.float32),
         Row(f"{megatron}.decay_out_proj.weight", (f"{hf}.f_b_proj.weight",), COPY,
             (decay_dim, low_rank)),
         Row(f"{megatron}.gate_out_proj.weight", (f"{hf}.g_b_proj.weight",), COPY,
@@ -693,10 +694,12 @@ def validate_metadata(plan: Plan, metadata: dict[str, Any]) -> list[str]:
                 f"shape mismatch for {row.megatron_key}: checkpoint has {got_shape}, derived "
                 f"config expects {row.shape}"
             )
-        if row.dtype is not None and meta.dtype != row.dtype:
+        # A pinned fp32 row also accepts a 16-bit checkpoint tensor: the upcast is exact.
+        upcast = row.dtype == torch.float32 and meta.dtype in (torch.bfloat16, torch.float16)
+        if row.dtype is not None and meta.dtype != row.dtype and not upcast:
             raise ValueError(
                 f"dtype mismatch for {row.megatron_key}: checkpoint has {meta.dtype}, expected "
-                f"{row.dtype} (router buffers are kept in fp32)"
+                f"{row.dtype} (router buffers, A_log and dt_bias are kept in fp32)"
             )
         if row.dtype is None:
             if parameter_dtype is None:
@@ -718,7 +721,7 @@ def validate_metadata(plan: Plan, metadata: dict[str, Any]) -> list[str]:
     ]
     pinned = sum(1 for r in plan.rows if r.dtype is not None)
     if pinned:
-        checks.append(f"validated fp32 dtype of {pinned} router buffer tensors (expert_bias/qb_beta)")
+        checks.append(f"validated fp32 dtype of {pinned} tensors (router expert_bias/qb_beta, KDA A_log/dt_bias)")
     return checks
 
 
