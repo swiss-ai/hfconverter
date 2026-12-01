@@ -32,6 +32,8 @@ QUANTILE_BALANCING_ALIASES = {
     "average": "sigmoid",
     "histogram": "sigmoid",
     "legacy_average": "legacy",
+    "marin_histogram": "legacy",  # raw-logit estimators (Megatron router.py _forward)
+    "marin_exact": "legacy",
 }
 QUANTILE_BALANCING_CHOICES = QUANTILE_BALANCING_METHODS + tuple(QUANTILE_BALANCING_ALIASES)
 

@@ -215,6 +215,8 @@ class Apertus2Config(PreTrainedConfig):
             "average": "sigmoid",
             "histogram": "sigmoid",
             "legacy_average": "legacy",
+            "marin_histogram": "legacy",  # raw-logit estimators (Megatron router.py _forward)
+            "marin_exact": "legacy",
         }
         method = aliases.get(
             self.moe_router_quantile_balancing_method,
@@ -223,7 +225,7 @@ class Apertus2Config(PreTrainedConfig):
         if method not in ("sigmoid", "legacy"):
             raise ValueError(
                 "moe_router_quantile_balancing_method must be 'sigmoid' or 'legacy' "
-                "(Megatron spellings 'average', 'histogram', and 'legacy_average' are also "
+                "(Megatron spellings 'average', 'histogram', 'legacy_average', 'marin_histogram' and 'marin_exact' are also "
                 f"accepted); got {self.moe_router_quantile_balancing_method!r}."
             )
         self.moe_router_quantile_balancing_method = method
