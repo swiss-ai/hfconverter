@@ -136,12 +136,25 @@ the explicit feature flags:
 | `"0.3"` | Megachonk + `--embedding-norm` (`88700..132999`) | Adds `embedding_norm=true` and `model.embed_norm.weight` |
 | `"0.4"` | Megachonk + `--residual-gate` (`>= 133000`) | Adds `residual_gate=true`, `residual_gate_temperature`, `residual_gate_eps`, `model.norm_pre_affine.weight`, and per-layer `attention_pre_affine.weight`, `feedforward_pre_affine.weight`, `post_attention_residual_gate.gate`, `post_feedforward_residual_gate.gate` (`residual_multiplier=1.0`, unused) |
 
-For `0.3` and `0.4` checkpoints, point `BRIDGE_ROOT` at a Bridge checkout with
-Apertus2 `0.1`–`0.4` support and `MEGATRON_ROOT` at a `Megatron-LM-MoE` checkout
-with `--embedding-norm` and `--residual-gate`, and override `BRIDGE_COMMIT` and
-`MEGATRON_COMMIT` when running `examples/convert.sh apertus2-megachonk`. Bridge
-synthesizes the checkpoint's version and feature flags automatically from the
-native `common.pt` arguments.
+For `0.3` and `0.4` checkpoints, use Bridge with Apertus2 `0.1`–`0.4` support
+(`swiss-ai/Megatron-Bridge` PR #6) and apply the two tracked Megatron-LM-MoE
+patches in `patches/apertus2/` to a new scratch worktree of the pinned
+`42e7a63aaf49e78e33ccfdd0373a423d198b9fb0` commit (not to the original checkout):
+
+```bash
+export MEGATRON_ROOT="$SCRATCH/tmp/apertus2-mcore"
+git -C /path/to/Megatron-LM-MoE worktree add --detach "$MEGATRON_ROOT" \
+  42e7a63aaf49e78e33ccfdd0373a423d198b9fb0
+git -C "$MEGATRON_ROOT" apply --check "$PWD"/patches/apertus2/*.patch && \
+  git -C "$MEGATRON_ROOT" apply "$PWD"/patches/apertus2/*.patch
+export BRIDGE_ROOT=/path/to/Megatron-Bridge
+export BRIDGE_COMMIT=<apertus2-arch-versions-commit>
+export CHECKPOINT=/path/to/megachonk/iter_0141550
+bash examples/convert.sh apertus2-megachonk
+```
+
+Bridge synthesizes the checkpoint's version and feature flags automatically from
+the native `common.pt` arguments.
 
 Tested with these source versions:
 

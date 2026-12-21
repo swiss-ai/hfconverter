@@ -95,6 +95,16 @@ class ExportKeyCheckTests(unittest.TestCase):
         self.assertIn("model.layers.0.mlp.experts.0.gate_proj.weight", keys)
         self.assertIn("model.layers.0.mlp.experts.1.up_proj.weight", keys)
 
+    def test_tracked_apertus2_mcore_patches_present(self) -> None:
+        patch_dir = REPO_ROOT / "patches" / "apertus2"
+        expected = [
+            "0001-embedding-norm-and-residual-gate.patch",
+            "0002-marin-exact-qb-config.patch",
+        ]
+        self.assertEqual(sorted(p.name for p in patch_dir.glob("*.patch")), expected)
+        for name in expected:
+            self.assertGreater((patch_dir / name).stat().st_size, 0)
+
 
 class Apertus2ConfigValidationTests(unittest.TestCase):
     def setUp(self) -> None:
