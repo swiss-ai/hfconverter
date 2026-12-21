@@ -124,6 +124,25 @@ The default config-only mode needs no published HF model or reference weights.
 The preparation script reuses the included Apertus2 configuration code and pinned
 tokenizer recipe, with the included Apertus2 Megachonk config.
 
+#### Apertus2 architecture versions
+
+Exported HF `config.json` files record `apertus2_architecture_version` alongside
+the explicit feature flags:
+
+| Version | Model / Checkpoint era | Explicit changes over previous version |
+| --- | --- | --- |
+| `"0.1"` | Chonk (120B) | KDA `linear_attn_output_gate_bias=true`, `linear_attn_a_log_per_channel=false`, QB `"sigmoid"`, plain embeddings and residual |
+| `"0.2"` | Megachonk base (`< iter 88700`) | KDA `linear_attn_output_gate_bias=false`, `linear_attn_a_log_per_channel=true`, QB `"legacy"` (`marin_histogram` / `marin_exact`) |
+| `"0.3"` | Megachonk + `--embedding-norm` (`88700..132999`) | Adds `embedding_norm=true` and `model.embed_norm.weight` |
+| `"0.4"` | Megachonk + `--residual-gate` (`>= 133000`) | Adds `residual_gate=true`, `residual_gate_temperature`, `residual_gate_eps`, `model.norm_pre_affine.weight`, and per-layer `attention_pre_affine.weight`, `feedforward_pre_affine.weight`, `post_attention_residual_gate.gate`, `post_feedforward_residual_gate.gate` (`residual_multiplier=1.0`, unused) |
+
+For `0.3` and `0.4` checkpoints, point `BRIDGE_ROOT` at a Bridge checkout with
+Apertus2 `0.1`–`0.4` support and `MEGATRON_ROOT` at a `Megatron-LM-MoE` checkout
+with `--embedding-norm` and `--residual-gate`, and override `BRIDGE_COMMIT` and
+`MEGATRON_COMMIT` when running `examples/convert.sh apertus2-megachonk`. Bridge
+synthesizes the checkpoint's version and feature flags automatically from the
+native `common.pt` arguments.
+
 Tested with these source versions:
 
 - Swiss AI Megatron-Bridge, `apertus2/support`:

@@ -18,10 +18,15 @@ This file describes *which* model to build; tensor operations live in
 ``Apertus2Config`` so a saved ``config.json`` remains understandable on its own.
 """
 
-from huggingface_hub.dataclasses import strict
+from collections.abc import Mapping
 
+from huggingface_hub.dataclasses import strict
 from transformers.configuration_utils import PreTrainedConfig
 from transformers.modeling_rope_utils import RopeParameters
+
+APERTUS2_ARCHITECTURE_VERSIONS = ("0.1", "0.2", "0.3", "0.4")
+DEFAULT_RESIDUAL_GATE_TEMPERATURE = 0.3
+DEFAULT_RESIDUAL_GATE_EPS = 1e-3
 
 
 @strict
@@ -49,8 +54,19 @@ class Apertus2Config(PreTrainedConfig):
       ``g_proj`` reads the same normalized input as Q/K/V and its sigmoid multiplies the
       attention output right before ``o_proj``.  The gate skips QK-norm and RoPE.
     - ``embedding_multiplier`` scales token embeddings once, before the decoder stack.
+    - ``embedding_norm`` applies a learned RMSNorm (``model.embed_norm.weight``) to the scaled
+      token embeddings before layer 0 (versions ``"0.3"`` and ``"0.4"``).
     - ``residual_multiplier`` scales both attention and feed-forward branch outputs before they
-      are added back to the residual stream.
+      are added back to the residual stream (versions ``"0.1"``–``"0.3"``).
+    - ``residual_gate`` enables the gated residual stream (version ``"0.4"``, requires
+      ``sandwich_norm=True``): each sublayer applies a per-channel ``PreAffine`` before its
+      pre-norm, a ``final`` ``PreAffine`` before ``model.norm``, and replaces
+      ``residual_multiplier`` with ``alpha * residual + beta * post_norm(branch)``, where
+      ``beta = sigmoid(gate / residual_gate_temperature)`` and
+      ``alpha = sqrt(clamp(sigmoid(-w) * (1 + beta), min=residual_gate_eps))``.
+    - ``apertus2_architecture_version`` records the canonical architecture generation:
+      ``"0.1"`` (Chonk), ``"0.2"`` (Megachonk base), ``"0.3"`` (+ ``embedding_norm``),
+      and ``"0.4"`` (+ ``residual_gate``).
 
     Two independent per-layer schedules describe attention:
 
@@ -147,6 +163,12 @@ class Apertus2Config(PreTrainedConfig):
     linear_conv_kernel_dim: int | None = None
     gate_lower_bound: float | None = None
     linear_attn_output_gate_bias: bool | None = None
+    linear_attn_a_log_per_channel: bool | None = None
+    apertus2_architecture_version: str | int | None = None
+    embedding_norm: bool = False
+    residual_gate: bool = False
+    residual_gate_temperature: float | None = None
+    residual_gate_eps: float | None = None
     moe_intermediate_size: int = 448
     num_experts_per_tok: int = 4
     n_shared_experts: int = 1
@@ -187,6 +209,7 @@ class Apertus2Config(PreTrainedConfig):
         self._set_mlp_schedule()
         self._set_attention_schedules()
         self._validate_linear_attention()
+        self._validate_architecture_version(kwargs)
         self._set_full_rotary_defaults(kwargs)
         super().__post_init__(**kwargs)
 
@@ -207,6 +230,8 @@ class Apertus2Config(PreTrainedConfig):
                 "average": "sigmoid",
                 "histogram": "sigmoid",
                 "legacy_average": "legacy",
+                "marin_histogram": "legacy",
+                "marin_exact": "legacy",
             }
             method = aliases.get(
                 self.moe_router_quantile_balancing_method,
@@ -215,8 +240,9 @@ class Apertus2Config(PreTrainedConfig):
             if method not in ("sigmoid", "legacy"):
                 raise ValueError(
                     "moe_router_quantile_balancing_method must be 'sigmoid' or 'legacy' "
-                    "(Megatron spellings 'average', 'histogram', and 'legacy_average' are also "
-                    f"accepted); got {self.moe_router_quantile_balancing_method!r}."
+                    "(Megatron spellings 'average', 'histogram', 'legacy_average', "
+                    "'marin_histogram', and 'marin_exact' are also accepted); "
+                    f"got {self.moe_router_quantile_balancing_method!r}."
                 )
             self.moe_router_quantile_balancing_method = method
         # Megatron normalizes selected weights exactly when more than one expert is selected.
@@ -340,6 +366,8 @@ class Apertus2Config(PreTrainedConfig):
                 stray["gate_lower_bound"] = self.gate_lower_bound
             if self.linear_attn_output_gate_bias is not None:
                 stray["linear_attn_output_gate_bias"] = self.linear_attn_output_gate_bias
+            if self.linear_attn_a_log_per_channel is not None:
+                stray["linear_attn_a_log_per_channel"] = self.linear_attn_a_log_per_channel
             if stray:
                 raise ValueError(
                     "KDA fields are set but no layer_types entry is 'linear_attention'; the "
@@ -380,6 +408,122 @@ class Apertus2Config(PreTrainedConfig):
         # sets False, and the modeling code then builds the projection without one.
         if self.linear_attn_output_gate_bias is None:
             self.linear_attn_output_gate_bias = True
+        if self.linear_attn_a_log_per_channel is None:
+            self.linear_attn_a_log_per_channel = False
+        if not isinstance(self.linear_attn_a_log_per_channel, bool):
+            raise ValueError(
+                "linear_attn_a_log_per_channel must be a boolean; "
+                f"got {self.linear_attn_a_log_per_channel!r}"
+            )
+
+    def _validate_architecture_version(self, kwargs: dict) -> None:
+        """Keep apertus2_architecture_version consistent with explicit architecture flags."""
+        if not isinstance(self.embedding_norm, bool):
+            raise ValueError(f"embedding_norm must be a boolean; got {self.embedding_norm!r}")
+        if not isinstance(self.residual_gate, bool):
+            raise ValueError(f"residual_gate must be a boolean; got {self.residual_gate!r}")
+
+        if self.residual_gate:
+            if not self.sandwich_norm:
+                raise ValueError("residual_gate=True requires sandwich_norm=True.")
+            if self.residual_gate_temperature is None:
+                self.residual_gate_temperature = DEFAULT_RESIDUAL_GATE_TEMPERATURE
+            if (
+                isinstance(self.residual_gate_temperature, bool)
+                or not isinstance(self.residual_gate_temperature, (int, float))
+                or float(self.residual_gate_temperature) <= 0
+            ):
+                raise ValueError(
+                    "residual_gate_temperature must be a positive number; "
+                    f"got {self.residual_gate_temperature!r}"
+                )
+            self.residual_gate_temperature = float(self.residual_gate_temperature)
+            if self.residual_gate_eps is None:
+                self.residual_gate_eps = DEFAULT_RESIDUAL_GATE_EPS
+            if (
+                isinstance(self.residual_gate_eps, bool)
+                or not isinstance(self.residual_gate_eps, (int, float))
+                or not (0.0 < float(self.residual_gate_eps) < 1.0)
+            ):
+                raise ValueError(
+                    "residual_gate_eps must be in (0, 1); "
+                    f"got {self.residual_gate_eps!r}"
+                )
+            self.residual_gate_eps = float(self.residual_gate_eps)
+        else:
+            if self.residual_gate_temperature is not None:
+                raise ValueError(
+                    "residual_gate_temperature is only valid when residual_gate=True; "
+                    f"got {self.residual_gate_temperature!r}"
+                )
+            if self.residual_gate_eps is not None:
+                raise ValueError(
+                    "residual_gate_eps is only valid when residual_gate=True; "
+                    f"got {self.residual_gate_eps!r}"
+                )
+
+        version = self.apertus2_architecture_version
+        folding = kwargs.get("embedding_folding")
+        if isinstance(version, bool):
+            raise ValueError(
+                f"apertus2_architecture_version must be one of {APERTUS2_ARCHITECTURE_VERSIONS}; "
+                f"got {version!r}"
+            )
+        if version is None:
+            if folding is not None:
+                raise ValueError(
+                    "embedding_folding is only valid with legacy apertus2_architecture_version=2."
+                )
+            return
+        if version == 1:
+            if self.embedding_norm or self.residual_gate or folding is not None:
+                raise ValueError(
+                    "Legacy apertus2_architecture_version=1 does not support embedding_norm, "
+                    "residual_gate, or embedding_folding."
+                )
+            return
+        if version == 2:
+            folded = isinstance(folding, Mapping) and folding.get("source_embedding_norm") is True
+            if not folded or self.embedding_norm or self.residual_gate:
+                raise ValueError(
+                    "Legacy apertus2_architecture_version=2 requires "
+                    "embedding_folding.source_embedding_norm=true without runtime "
+                    "embedding_norm or residual_gate."
+                )
+            return
+        if folding is not None:
+            raise ValueError(
+                f"embedding_folding is not used with apertus2_architecture_version={version!r}; "
+                "versions '0.3' and '0.4' use explicit model.embed_norm.weight."
+            )
+        if version not in APERTUS2_ARCHITECTURE_VERSIONS:
+            raise ValueError(
+                f"apertus2_architecture_version must be one of {APERTUS2_ARCHITECTURE_VERSIONS}; "
+                f"got {version!r}"
+            )
+        has_kda = "linear_attention" in (self.layer_types or ())
+        if version == "0.1":
+            if self.embedding_norm or self.residual_gate:
+                raise ValueError(
+                    "apertus2_architecture_version='0.1' does not support embedding_norm or residual_gate."
+                )
+            if has_kda and self.linear_attn_a_log_per_channel:
+                raise ValueError(
+                    "apertus2_architecture_version='0.1' cannot set linear_attn_a_log_per_channel=True; "
+                    "use '0.2' or later."
+                )
+        elif version == "0.2":
+            if self.embedding_norm or self.residual_gate:
+                raise ValueError(
+                    "apertus2_architecture_version='0.2' does not support embedding_norm or residual_gate."
+                )
+        elif version == "0.3":
+            if not self.embedding_norm or self.residual_gate:
+                raise ValueError(
+                    "apertus2_architecture_version='0.3' requires embedding_norm=True and residual_gate=False."
+                )
+        elif version == "0.4" and not self.residual_gate:
+            raise ValueError("apertus2_architecture_version='0.4' requires residual_gate=True.")
 
     def _set_full_rotary_defaults(self, kwargs: dict) -> None:
         """Configure RoPE over the entire attention head, never an accidental half-head."""
