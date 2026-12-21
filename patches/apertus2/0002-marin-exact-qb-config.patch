@@ -1,0 +1,68 @@
+diff --git a/megatron/core/transformer/moe/router.py b/megatron/core/transformer/moe/router.py
+index 716902d85..acb6101b1 100644
+--- a/megatron/core/transformer/moe/router.py
++++ b/megatron/core/transformer/moe/router.py
+@@ -407,7 +407,7 @@ class TopKRouter(Router):
+             qb_scores = (
+                 logits_fp32
+                 if self.config.moe_router_quantile_balancing_method in (
+-                    'legacy_average', 'marin_histogram'
++                    'legacy_average', 'marin_histogram', 'marin_exact'
+                 )
+                 else scores
+             )
+@@ -1240,7 +1240,7 @@ class InferenceTopKRouter(TopKRouter):
+         if self.qb_beta is not None:
+             logits_fp32 = logits.to(dtype=torch.float32)
+             if self.config.moe_router_quantile_balancing_method in (
+-                'legacy_average', 'marin_histogram'
++                'legacy_average', 'marin_histogram', 'marin_exact'
+             ):
+                 qb_scores = logits_fp32
+             elif self.score_function == "sigmoid":
+diff --git a/megatron/core/transformer/transformer_config.py b/megatron/core/transformer/transformer_config.py
+index 5695697cd..9f1504d75 100644
+--- a/megatron/core/transformer/transformer_config.py
++++ b/megatron/core/transformer/transformer_config.py
+@@ -1065,7 +1065,7 @@ class TransformerConfig(ModelParallelConfig):
+     decisions. This is useful when fine-tuning a pretrained policy with a frozen router."""
+ 
+     moe_router_quantile_balancing_method: Literal[
+-        'average', 'legacy_average', 'histogram', 'marin_histogram'
++        'average', 'legacy_average', 'histogram', 'marin_histogram', 'marin_exact'
+     ] = 'histogram'
+     """Quantile estimator used by quantile balancing. "average" averages independently computed
+     microbatch/rank quantiles in sigmoid/softmax score space. "legacy_average" preserves the
+@@ -1082,8 +1082,12 @@ class TransformerConfig(ModelParallelConfig):
+     token-weighted microbatch quantiles are averaged at the optimizer-step boundary;
+     this is not the quantile of the entire accumulated batch. Expert combination
+     weights still use moe_router_score_function. Adds three forward collectives.
++    Also the bin count for marin_exact.
+     """
+ 
++    moe_router_quantile_balancing_marin_exact_store: Literal['cpu', 'cuda'] = 'cpu'
++    """Storage location for marin_exact step margins ('cpu' or 'cuda')."""
++
+     moe_router_force_load_balancing: bool = False
+     """[Experimental] Force load balancing with random logits for MoE router, supports naive topk
+     and group-limited topk. This is an experimental feature and only for benchmark."""
+@@ -2072,11 +2076,17 @@ class TransformerConfig(ModelParallelConfig):
+                     )
+ 
+         if "quantile_balancing" in self.moe_router_load_balancing_type:
+-            valid_qb_methods = {'average', 'legacy_average', 'histogram', 'marin_histogram'}
++            valid_qb_methods = {
++                'average', 'legacy_average', 'histogram', 'marin_histogram', 'marin_exact'
++            }
+             if self.moe_router_quantile_balancing_method not in valid_qb_methods:
+                 raise ValueError(
+                     "moe_router_quantile_balancing_method must be 'average', "
+-                    "'legacy_average', 'histogram', or 'marin_histogram'"
++                    "'legacy_average', 'histogram', 'marin_histogram', or 'marin_exact'"
++                )
++            if self.moe_router_quantile_balancing_marin_exact_store not in ('cpu', 'cuda'):
++                raise ValueError(
++                    "moe_router_quantile_balancing_marin_exact_store must be 'cpu' or 'cuda'"
+                 )
+             if self.moe_router_quantile_balancing_num_bins <= 0:
+                 raise ValueError("moe_router_quantile_balancing_num_bins must be positive")

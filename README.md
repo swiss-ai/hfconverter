@@ -124,6 +124,38 @@ The default config-only mode needs no published HF model or reference weights.
 The preparation script reuses the included Apertus2 configuration code and pinned
 tokenizer recipe, with the included Apertus2 Megachonk config.
 
+#### Apertus2 architecture versions
+
+Exported HF `config.json` files record `apertus2_architecture_version` alongside
+the explicit feature flags:
+
+| Version | Model / Checkpoint era | Explicit changes over previous version |
+| --- | --- | --- |
+| `"0.1"` | Chonk (120B) | KDA `linear_attn_output_gate_bias=true`, `linear_attn_a_log_per_channel=false`, QB `"sigmoid"`, plain embeddings and residual |
+| `"0.2"` | Megachonk base (`< iter 88700`) | KDA `linear_attn_output_gate_bias=false`, `linear_attn_a_log_per_channel=true`, QB `"legacy"` (`marin_histogram` / `marin_exact`) |
+| `"0.3"` | Megachonk + `--embedding-norm` (`88700..132999`) | Adds `embedding_norm=true` and `model.embed_norm.weight` |
+| `"0.4"` | Megachonk + `--residual-gate` (`>= 133000`) | Adds `residual_gate=true`, `residual_gate_temperature`, `residual_gate_eps`, `model.norm_pre_affine.weight`, and per-layer `attention_pre_affine.weight`, `feedforward_pre_affine.weight`, `post_attention_residual_gate.gate`, `post_feedforward_residual_gate.gate` (`residual_multiplier=1.0`, unused) |
+
+For `0.3` and `0.4` checkpoints, use Bridge with Apertus2 `0.1`–`0.4` support
+(`swiss-ai/Megatron-Bridge` PR #6) and apply the two tracked Megatron-LM-MoE
+patches in `patches/apertus2/` to a new scratch worktree of the pinned
+`42e7a63aaf49e78e33ccfdd0373a423d198b9fb0` commit (not to the original checkout):
+
+```bash
+export MEGATRON_ROOT="$SCRATCH/tmp/apertus2-mcore"
+git -C /path/to/Megatron-LM-MoE worktree add --detach "$MEGATRON_ROOT" \
+  42e7a63aaf49e78e33ccfdd0373a423d198b9fb0
+git -C "$MEGATRON_ROOT" apply --check "$PWD"/patches/apertus2/*.patch && \
+  git -C "$MEGATRON_ROOT" apply "$PWD"/patches/apertus2/*.patch
+export BRIDGE_ROOT=/path/to/Megatron-Bridge
+export BRIDGE_COMMIT=<apertus2-arch-versions-commit>
+export CHECKPOINT=/path/to/megachonk/iter_0141550
+bash examples/convert.sh apertus2-megachonk
+```
+
+Bridge synthesizes the checkpoint's version and feature flags automatically from
+the native `common.pt` arguments.
+
 Tested with these source versions:
 
 - Swiss AI Megatron-Bridge, `apertus2/support`:

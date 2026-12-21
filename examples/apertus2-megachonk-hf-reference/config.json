@@ -1,4 +1,5 @@
 {
+  "apertus2_architecture_version": "0.2",
   "architectures": [
     "Apertus2KDAForCausalLM"
   ],
@@ -11,6 +12,7 @@
   "bos_token_id": 1,
   "dtype": "bfloat16",
   "embedding_multiplier": 90.50966799187809,
+  "embedding_norm": false,
   "eos_token_id": 2,
   "first_k_dense_replace": 3,
   "gate_lower_bound": -5.0,
@@ -232,6 +234,9 @@
   "num_nextn_predict_layers": null,
   "pad_token_id": 3,
   "partial_rotary_factor": 1.0,
+  "residual_gate": false,
+  "residual_gate_eps": null,
+  "residual_gate_temperature": null,
   "residual_multiplier": 0.09053574604251853,
   "rms_norm_eps": 1e-05,
   "rope_parameters": {
