@@ -93,10 +93,10 @@ It downloads the tokenizer at a fixed revision. The included patch stops automat
 
 Tested with these source versions:
 
-- [Swiss AI Megatron-Bridge](https://github.com/swiss-ai/Megatron-Bridge), `apertus2/support`:
-  `6ccdb3c369491374f1fef4320886e8bb1394bb3e`.
-- [Megatron-LM-MoE PR #88](https://github.com/swiss-ai/Megatron-LM-MoE/pull/88):
-  `42e7a63aaf49e78e33ccfdd0373a423d198b9fb0`.
+- [Swiss AI Megatron-Bridge](https://github.com/swiss-ai/Megatron-Bridge), `apertus2/arch-versions` (PR #6):
+  `f3f09f09f6bf4da500f58c77d7f3ad66ea88dcfe`.
+- [Megatron-LM-MoE `core_v0.17.0-swiss.v0.2.0-nemo-rl-integration-rc.1`](https://github.com/swiss-ai/Megatron-LM-MoE/releases/tag/core_v0.17.0-swiss.v0.2.0-nemo-rl-integration-rc.1) (PR #127):
+  `a19b0e07ef36251be7fe57bfaf6f0086a8d540c2`.
 
 The launcher checks the selected revisions. It sets the KDA fields with explicit
 `--model-override NAME=JSON` options.
@@ -124,12 +124,29 @@ The default config-only mode needs no published HF model or reference weights.
 The preparation script reuses the included Apertus2 configuration code and pinned
 tokenizer recipe, with the included Apertus2 Megachonk config.
 
+#### Apertus2 architecture versions
+
+Exported HF `config.json` files record `apertus2_architecture_version` alongside
+the explicit feature flags:
+
+| Version | Model / Checkpoint era | Explicit changes over previous version |
+| --- | --- | --- |
+| `"0.1"` | Chonk (120B) | KDA `linear_attn_output_gate_bias=true`, `linear_attn_a_log_per_channel=false`, QB `"sigmoid"`, plain embeddings and residual |
+| `"0.2"` | Megachonk base (`< iter 88700`) | KDA `linear_attn_output_gate_bias=false`, `linear_attn_a_log_per_channel=true`, QB `"legacy"` (`marin_histogram` / `marin_exact`) |
+| `"0.3"` | Megachonk + `--embedding-norm` (`88700..132999`) | Adds `embedding_norm=true` and `model.embed_norm.weight` |
+| `"0.4"` | Megachonk + `--residual-gate` (`>= 133000`) | Adds `residual_gate=true`, `residual_gate_temperature`, `residual_gate_eps`, `model.norm_pre_affine.weight`, and per-layer `attention_pre_affine.weight`, `feedforward_pre_affine.weight`, `post_attention_residual_gate.gate`, `post_feedforward_residual_gate.gate` (`residual_multiplier=1.0`, unused) |
+
+Bridge synthesizes the checkpoint's version and feature flags automatically from
+the native `common.pt` arguments. Checkpoints across versions `"0.1"`–`"0.4"`
+convert directly with the pinned Bridge and Megatron-LM-MoE revisions below (no
+local patches required).
+
 Tested with these source versions:
 
-- Swiss AI Megatron-Bridge, `apertus2/support`:
-  `6ccdb3c369491374f1fef4320886e8bb1394bb3e`.
-- Megatron-LM-MoE PR #88:
-  `42e7a63aaf49e78e33ccfdd0373a423d198b9fb0`.
+- [Swiss AI Megatron-Bridge](https://github.com/swiss-ai/Megatron-Bridge), `apertus2/arch-versions` (PR #6):
+  `f3f09f09f6bf4da500f58c77d7f3ad66ea88dcfe`.
+- [Megatron-LM-MoE `core_v0.17.0-swiss.v0.2.0-nemo-rl-integration-rc.1`](https://github.com/swiss-ai/Megatron-LM-MoE/releases/tag/core_v0.17.0-swiss.v0.2.0-nemo-rl-integration-rc.1) (PR #127):
+  `a19b0e07ef36251be7fe57bfaf6f0086a8d540c2`.
 
 ```bash
 export BRIDGE_ROOT=/path/to/Megatron-Bridge

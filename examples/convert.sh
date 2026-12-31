@@ -26,8 +26,8 @@ case "$PROFILE" in
         ;;
     apertus2-chonk)
         KIND=export
-        BRIDGE_COMMIT="${BRIDGE_COMMIT:-6ccdb3c369491374f1fef4320886e8bb1394bb3e}"
-        MEGATRON_COMMIT="${MEGATRON_COMMIT:-42e7a63aaf49e78e33ccfdd0373a423d198b9fb0}"
+        BRIDGE_COMMIT="${BRIDGE_COMMIT:-f3f09f09f6bf4da500f58c77d7f3ad66ea88dcfe}"
+        MEGATRON_COMMIT="${MEGATRON_COMMIT:-a19b0e07ef36251be7fe57bfaf6f0086a8d540c2}"
         : "${BRIDGE_ROOT:?Set BRIDGE_ROOT to the Swiss AI Megatron-Bridge checkout}"
         : "${MEGATRON_ROOT:?Set MEGATRON_ROOT to the Megatron-LM-MoE checkout}"
         CHECKPOINT="${CHECKPOINT:-/capstor/store/cscs/swissai/infra01/apertus_checkpoints/v2/megatron/chonk/pretraining/long_context/iter_0003576}"
@@ -39,8 +39,8 @@ case "$PROFILE" in
         ;;
     apertus2-megachonk)
         KIND=export
-        BRIDGE_COMMIT="${BRIDGE_COMMIT:-6ccdb3c369491374f1fef4320886e8bb1394bb3e}"
-        MEGATRON_COMMIT="${MEGATRON_COMMIT:-42e7a63aaf49e78e33ccfdd0373a423d198b9fb0}"
+        BRIDGE_COMMIT="${BRIDGE_COMMIT:-f3f09f09f6bf4da500f58c77d7f3ad66ea88dcfe}"
+        MEGATRON_COMMIT="${MEGATRON_COMMIT:-a19b0e07ef36251be7fe57bfaf6f0086a8d540c2}"
         : "${BRIDGE_ROOT:?Set BRIDGE_ROOT to the Swiss AI Megatron-Bridge checkout}"
         : "${MEGATRON_ROOT:?Set MEGATRON_ROOT to the Megatron-LM-MoE checkout}"
         CHECKPOINT="${CHECKPOINT:-/ritom/scratch/cscs/ahuang/megatron-apertus-moe/_research/results/ckpts/megachonk/megachonk-muonmd-lr5.50e-3-mlr2.74e-2-latmoe-e256-top8-kda31-nope-megachonk/iter_0008500}"
